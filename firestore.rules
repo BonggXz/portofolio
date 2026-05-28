@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      // Single-admin model: any authenticated user is the admin (signups are disabled in Auth).
+      return request.auth != null;
+    }
+
+    match /siteSettings/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /techStacks/{id} {
+      // Public can read only visible items; admin can read everything.
+      allow read: if isAdmin() || (resource != null && resource.data.visible == true);
+      allow write: if isAdmin();
+    }
+
+    match /projects/{id} {
+      allow read: if isAdmin() || (resource != null && resource.data.visible == true);
+      allow write: if isAdmin();
+    }
+
+    match /awards/{id} {
+      allow read: if isAdmin() || (resource != null && resource.data.visible == true);
+      allow write: if isAdmin();
+    }
+
+    match /blogs/{id} {
+      // Public can read published items; admin can read everything.
+      allow read: if isAdmin() || (resource != null && resource.data.published == true);
+
+      // Public can ONLY increment the `views` field on published posts.
+      // Any other write requires admin.
+      allow update: if isAdmin()
+                    || (resource.data.published == true
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views'])
+                        && request.resource.data.views is number
+                        && request.resource.data.views == resource.data.get('views', 0) + 1);
+
+      allow create, delete: if isAdmin();
+    }
+
+    match /comments/{id} {
+      // Public can read approved comments; admin can read all.
+      allow read: if isAdmin() || (resource != null && resource.data.status == 'approved');
+
+      // Public guestbook: allow create only with safe defaults.
+      allow create: if request.resource.data.status in ['pending', 'approved']
+                    && request.resource.data.pinned == false
+                    && request.resource.data.message is string
+                    && request.resource.data.message.size() > 0
+                    && request.resource.data.message.size() <= 120
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0
+                    && request.resource.data.name.size() <= 60;
+
+      allow update, delete: if isAdmin();
+    }
+
+    // Default deny for any other collection.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
